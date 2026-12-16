@@ -1,535 +1,185 @@
-import os
+import base64
+import io
 import json
-import streamlit as st
+from pathlib import Path
+
 import numpy as np
-from PIL import Image
+import streamlit as st
+from PIL import Image, ImageOps
 
-# =====================================
-# PAGE CONFIG
-# =====================================
-
-st.set_page_config(
-    page_title="DermaVision AI",
-    page_icon="🔬",
-    layout="wide"
-)
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-
-MODEL_PATH = os.path.join(
-    BASE_DIR, "skin_cancer_model.keras"
-)
-
-CLASS_PATH = os.path.join(
-    BASE_DIR, "class_names.json"
-)
-
-IMG_SIZE = 180
-
-# =====================================
-# TENSORFLOW IMPORT
-# =====================================
+st.set_page_config(page_title="DermaVision AI", page_icon="🔬", layout="wide")
 
 try:
     import tensorflow as tf
 except ImportError as e:
-
-    st.error("TensorFlow installation failed.")
-
+    st.error("TensorFlow could not be loaded. Check requirements.txt and use Python 3.11.")
     st.code(str(e))
-
-    st.warning(
-        "Please check requirements.txt and select "
-        "Python 3.11 in Streamlit Cloud settings."
-    )
-
     st.stop()
 
+BASE_DIR = Path(__file__).resolve().parent
+MODEL_PATH = BASE_DIR / "skin_cancer_model.keras"
+CLASS_PATH = BASE_DIR / "class_names.json"
+IMG_SIZE = 180
 
-# =====================================
-# CUSTOM CSS
-# =====================================
-
-st.markdown("""
-<style>
-
-.stApp {
-    background: linear-gradient(135deg, #071321, #10243a);
-    color: white;
-}
-
-.block-container {
-    max-width: 1200px;
-    padding-top: 2rem;
-}
-
-.hero {
-    background: linear-gradient(120deg, #12334d, #087e8b);
-    padding: 35px;
-    border-radius: 20px;
-    margin-bottom: 25px;
-}
-
-.hero h1 {
-    color: white;
-    font-size: 42px;
-}
-
-.hero p {
-    color: #d3edf0;
-    font-size: 16px;
-}
-
-.card {
-    background: #152a40;
-    border: 1px solid #28516a;
-    padding: 22px;
-    border-radius: 15px;
-    margin-bottom: 15px;
-}
-
-.metric-title {
-    color: #a8c8d8;
-    font-size: 14px;
-}
-
-.metric-value {
-    color: white;
-    font-size: 27px;
-    font-weight: bold;
-}
-
-.stButton button {
-    background: #0796a3;
-    color: white;
-    border-radius: 10px;
-    border: none;
-    height: 48px;
-    font-weight: bold;
-}
-
-.stButton button:hover {
-    background: #0bb7be;
-    color: white;
-}
-
-section[data-testid="stSidebar"] {
-    background: #0a1929;
-}
-
-</style>
-""", unsafe_allow_html=True)
-
-
-# =====================================
-# LOAD CLASS NAMES
-# =====================================
-
-@st.cache_data
-def load_classes():
-
-    if not os.path.exists(CLASS_PATH):
-        raise FileNotFoundError(
-            "class_names.json not found."
-        )
-
-    with open(CLASS_PATH, "r") as f:
-        data = json.load(f)
-
-    if isinstance(data, list):
-        classes = data
-
-    elif isinstance(data, dict):
-
-        if "class_names" in data:
-            classes = data["class_names"]
-
-        elif "classes" in data:
-            classes = data["classes"]
-
-        else:
-            try:
-                classes = [
-                    value for key, value in sorted(
-                        data.items(),
-                        key=lambda x: int(x[0])
-                    )
-                ]
-            except (ValueError, TypeError):
-                classes = list(data.values())
-
-    else:
-        raise ValueError("Invalid class_names.json format.")
-
-    if not classes:
-        raise ValueError("No classes found.")
-
-    return [str(x) for x in classes]
-
-
-# =====================================
-# LOAD MODEL
-# =====================================
-
-@st.cache_resource
-def load_model():
-
-    if not os.path.exists(MODEL_PATH):
-        raise FileNotFoundError(
-            "skin_cancer_model.keras not found."
-        )
-
-    return tf.keras.models.load_model(
-        MODEL_PATH,
-        compile=False
-    )
-
-
-# =====================================
-# PREPROCESS IMAGE
-# =====================================
-
-def preprocess_image(image):
-
-    image = image.convert("RGB")
-
-    image = image.resize(
-        (IMG_SIZE, IMG_SIZE)
-    )
-
-    image_array = np.asarray(
-        image,
-        dtype=np.float32
-    )
-
-    image_array = np.expand_dims(
-        image_array,
-        axis=0
-    )
-
-    return image_array
-
-
-# =====================================
-# CLASS INFORMATION
-# =====================================
-
+# Keys are lowercase to match class_names.json
+# code: (full name, group, description)
 CLASS_INFO = {
-    "MEL": "Melanoma",
-    "NV": "Melanocytic Nevus",
-    "BCC": "Basal Cell Carcinoma",
-    "AKIEC": "Actinic Keratoses / Intraepithelial Carcinoma",
-    "BKL": "Benign Keratosis-like Lesions",
-    "DF": "Dermatofibroma",
-    "VASC": "Vascular Lesions"
+    "mel": ("Melanoma", "cancer", "A serious skin cancer that starts in pigment cells."),
+    "bcc": ("Basal cell carcinoma", "cancer", "A common skin cancer that usually grows slowly."),
+    "akiec": ("Actinic keratosis / intraepithelial carcinoma", "cancer",
+              "Sun-damaged or very early abnormal cells that can turn into cancer."),
+    "nv": ("Melanocytic nevus (mole)", "benign", "A common mole made of pigment cells."),
+    "bkl": ("Benign keratosis", "benign", "A non-cancerous rough or waxy growth."),
+    "df": ("Dermatofibroma", "benign", "A small, firm, non-cancerous bump."),
+    "vasc": ("Vascular lesion", "benign", "A spot made of blood vessels."),
 }
 
 
-# =====================================
-# SIDEBAR
-# =====================================
-
-with st.sidebar:
-
-    st.title("🔬 DermaVision AI")
-
-    st.write("AI Skin Image Classification")
-
-    st.markdown("---")
-
-    st.subheader("Project Details")
-
-    st.write("🧠 CNN Deep Learning Model")
-    st.write("📊 HAM10000 Dataset")
-    st.write("⚙️ TensorFlow Framework")
-    st.write("🖼️ Image Classification")
-
-    st.markdown("---")
-
-    st.caption("Academic Research Project")
-
-
-# =====================================
-# HEADER
-# =====================================
-
-st.markdown("""
-<div class="hero">
-
-    <h1>DermaVision AI 🔬</h1>
-
-    <p>
-    Intelligent Skin Lesion Image Classification
-    Using Convolutional Neural Networks.
-    </p>
-
-</div>
-""", unsafe_allow_html=True)
-
-
-# =====================================
-# LOAD MODEL AND CLASSES
-# =====================================
-
-try:
-
-    with st.spinner("Loading AI model..."):
-
-        model = load_model()
-        class_names = load_classes()
-
-    if model.output_shape[-1] != len(class_names):
-        st.error(
-            "Model output classes and class names do not match."
-        )
-        st.stop()
-
-except Exception as e:
-
-    st.error("Unable to load the trained model.")
-
-    st.code(str(e))
-
-    st.stop()
-
-
-# =====================================
-# STATUS CARDS
-# =====================================
-
-c1, c2, c3 = st.columns(3)
-
-with c1:
-    st.markdown("""
-    <div class="card">
-        <div class="metric-title">Model Status</div>
-        <div class="metric-value">🟢 Ready</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-with c2:
-    st.markdown("""
-    <div class="card">
-        <div class="metric-title">Framework</div>
-        <div class="metric-value">TensorFlow</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-with c3:
-    st.markdown("""
-    <div class="card">
-        <div class="metric-title">Input Size</div>
-        <div class="metric-value">180 × 180</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-
-# =====================================
-# IMAGE UPLOAD
-# =====================================
-
-st.subheader("📤 Upload Skin Image")
-
-uploaded_file = st.file_uploader(
-    "Choose a skin lesion image",
-    type=["jpg", "jpeg", "png"]
-)
-
-
-if uploaded_file:
-
-    try:
-
-        image = Image.open(uploaded_file).convert("RGB")
-
-        left, right = st.columns(2)
-
-        with left:
-
-            st.image(
-                image,
-                caption="Uploaded Image",
-                use_container_width=True
-            )
-
-        with right:
-
-            st.markdown("### Image Details")
-
-            st.write("Format:", uploaded_file.type)
-
-            st.write(
-                "Dimensions:",
-                f"{image.width} × {image.height}"
-            )
-
-            st.write(
-                "File size:",
-                f"{uploaded_file.size / 1024:.2f} KB"
-            )
-
-        st.markdown("---")
-
-        if st.button("🔍 Analyze Image"):
-
-            with st.spinner("Analyzing image..."):
-
-                processed = preprocess_image(image)
-
-                predictions = model.predict(
-                    processed,
-                    verbose=0
-                )
-
-                scores = np.asarray(
-                    predictions[0],
-                    dtype=np.float64
-                )
-
-                if len(scores) != len(class_names):
-                    raise ValueError(
-                        "Prediction output does not match classes."
-                    )
-
-                if not np.all(np.isfinite(scores)):
-                    raise ValueError(
-                        "Invalid prediction values."
-                    )
-
-                # Convert logits to probabilities if necessary
-                if (
-                    np.any(scores < 0)
-                    or np.any(scores > 1)
-                    or not np.isclose(
-                        np.sum(scores), 1.0, atol=0.02
-                    )
-                ):
-                    scores = tf.nn.softmax(scores).numpy()
-
-                predicted_index = int(np.argmax(scores))
-
-                predicted_class = class_names[predicted_index]
-
-                confidence = float(
-                    scores[predicted_index] * 100
-                )
-
-            # =================================
-            # RESULTS
-            # =================================
-
-            st.success("Analysis completed!")
-
-            st.subheader("🧠 Prediction Results")
-
-            r1, r2 = st.columns(2)
-
-            with r1:
-
-                st.markdown(
-                    f"""
-                    <div class="card">
-                        <div class="metric-title">
-                        Predicted Class
-                        </div>
-                        <div class="metric-value">
-                        {predicted_class}
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True
-                )
-
-            with r2:
-
-                st.markdown(
-                    f"""
-                    <div class="card">
-                        <div class="metric-title">
-                        Model Score
-                        </div>
-                        <div class="metric-value">
-                        {confidence:.2f}%
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True
-                )
-
-            st.info(
-                CLASS_INFO.get(
-                    predicted_class,
-                    "No class description available."
-                )
-            )
-
-            # =================================
-            # ALL CLASS SCORES
-            # =================================
-
-            st.markdown("---")
-
-            st.subheader("📊 Class-wise Scores")
-
-            chart_data = {
-                class_names[i]: float(scores[i] * 100)
-                for i in range(len(class_names))
-            }
-
-            st.bar_chart(chart_data)
-
-            for name, score in chart_data.items():
-
-                st.write(f"**{name}: {score:.2f}%**")
-
-                st.progress(
-                    float(np.clip(score / 100, 0, 1))
-                )
-
-    except Exception as e:
-
-        st.error("Image processing failed.")
-
-        st.code(str(e))
-
-
-# =====================================
-# MEDICAL DISCLAIMER
-# =====================================
-
-st.markdown("---")
-
-st.warning("""
-### Medical Disclaimer
-
-DermaVision AI is an educational and academic research project.
-
-It classifies images into categories learned from the HAM10000
-dataset. Its predictions and confidence scores are not medical
-diagnoses and cannot determine whether someone has skin cancer.
-
-Do not use this application to make healthcare decisions.
-Consult a qualified healthcare professional about skin concerns.
+def html(markup):
+    """Render HTML. Indented or blank lines would be shown as a code block, so remove them."""
+    clean = "".join(line.strip() + " " for line in markup.splitlines() if line.strip())
+    st.markdown(clean, unsafe_allow_html=True)
+
+
+html("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Source+Sans+3:wght@400;600&display=swap');
+.stApp { background: #F2F5F7; color: #172535; }
+.stApp p, .stApp li, .stApp label, .stApp small { font-family: 'Source Sans 3', sans-serif; }
+.block-container { max-width: 1120px; padding-top: 3.5rem; }
+.dv-head { border-bottom: 1px solid #CBD6DD; padding-bottom: 20px; margin-bottom: 12px; }
+.dv-title { font: 700 clamp(2.2rem, 5vw, 3.4rem)/1.05 'Bricolage Grotesque', sans-serif; letter-spacing: -0.02em; }
+.dv-sub { font-size: 1.15rem; color: #4A5D6E; margin-top: 8px; max-width: 620px; }
+.dv-h { font: 500 1.35rem 'Bricolage Grotesque', sans-serif; margin: 12px 0 6px; }
+[data-testid="stFileUploaderDropzone"] { background: #FFFFFF; border: 2px dashed #9C8BC4; border-radius: 14px; }
+.dv-lens { width: min(100%, 360px); aspect-ratio: 1; margin: 22px auto 10px; padding: 14px; border-radius: 50%;
+  background: repeating-conic-gradient(#172535 0 0.6deg, #FFFFFF 0.6deg 6deg);
+  box-shadow: 0 18px 40px rgba(23,37,53,0.18); }
+.dv-glass { width: 100%; height: 100%; border-radius: 50%; border: 10px solid #172535; overflow: hidden;
+  background: radial-gradient(circle, #FFFFFF, #DCE4EA); display: flex; align-items: center; justify-content: center;
+  text-align: center; color: #4A5D6E; }
+.dv-glass img { width: 100%; height: 100%; object-fit: cover; }
+.dv-note { text-align: center; color: #5C6F80; font-size: 0.95rem; }
+.dv-panel { background: #FFFFFF; border-radius: 18px; padding: 26px; border: 1px solid #DCE4EA; }
+.dv-name { font: 700 2rem/1.15 'Bricolage Grotesque', sans-serif; color: #53398F; }
+.dv-score { font-size: 1.2rem; font-weight: 600; margin: 6px 0; }
+.dv-advice { border-radius: 10px; padding: 12px 14px; margin-top: 14px; }
+.dv-cancer { background: #FCE9E7; color: #7A1F16; }
+.dv-benign { background: #E5F2EE; color: #14503F; }
+.dv-row { margin: 14px 0; }
+.dv-label { display: flex; justify-content: space-between; gap: 12px; }
+.dv-track { height: 8px; background: #E4EAEF; border-radius: 8px; margin-top: 4px; overflow: hidden; }
+.dv-fill { height: 100%; background: #9C8BC4; }
+.dv-top .dv-label { font-weight: 600; }
+.dv-top .dv-fill { background: #53398F; }
+.dv-disclaimer { background: #FFF3D6; color: #5C4200; border-radius: 12px; padding: 18px 22px; margin-top: 36px; }
+</style>
 """)
 
 
-# =====================================
-# FOOTER
-# =====================================
+@st.cache_resource
+def load_model():
+    model = tf.keras.models.load_model(MODEL_PATH, compile=False)
+    class_names = json.loads(CLASS_PATH.read_text())
+    if model.output_shape[-1] != len(class_names):
+        raise ValueError("Model outputs and class_names.json do not match.")
+    return model, class_names
 
-st.markdown("---")
 
-st.markdown(
-    """
-    <div style="text-align:center; color:#9bb8c9; padding:20px;">
+def predict(image):
+    # The model has its own Rescaling layer, so pixels stay in the 0-255 range
+    pixels = np.asarray(image.resize((IMG_SIZE, IMG_SIZE)), dtype=np.float32)
+    model, class_names = load_model()
+    scores = model.predict(pixels[None, ...], verbose=0)[0]
+    return sorted(zip(class_names, scores * 100), key=lambda item: item[1], reverse=True)
 
-        <h3>DermaVision AI 🔬</h3>
 
-        <p>Built with Python, TensorFlow and Streamlit</p>
+def lens(image=None):
+    if image is None:
+        inside = "Your photo<br>appears here"
+    else:
+        small = image.copy()
+        small.thumbnail((720, 720))
+        buffer = io.BytesIO()
+        small.save(buffer, format="JPEG", quality=90)
+        data = base64.b64encode(buffer.getvalue()).decode()
+        inside = f'<img src="data:image/jpeg;base64,{data}" alt="Uploaded skin photo">'
+    html(f'<div class="dv-lens"><div class="dv-glass">{inside}</div></div>')
 
-        <p>Academic Deep Learning Project | HAM10000 Dataset</p>
 
-    </div>
-    """,
-    unsafe_allow_html=True
-)
+html("""
+<div class="dv-head">
+<div class="dv-title">DermaVision AI</div>
+<div class="dv-sub">Upload a close-up photo of a skin spot and see which of seven lesion types the model finds most similar.</div>
+</div>
+""")
+
+try:
+    with st.spinner("Loading the model..."):
+        load_model()
+except Exception as e:
+    st.error("The model could not be loaded.")
+    st.code(str(e))
+    st.stop()
+
+left, right = st.columns([5, 6], gap="large")
+image = None
+
+with left:
+    html('<div class="dv-h">Your photo</div>')
+    uploaded = st.file_uploader("Choose a JPG or PNG image", type=["jpg", "jpeg", "png"])
+    if uploaded:
+        try:
+            image = ImageOps.exif_transpose(Image.open(uploaded)).convert("RGB")
+        except Exception:
+            st.error("This file could not be opened. Choose another JPG or PNG image.")
+    lens(image)
+    if image:
+        html(f'<div class="dv-note">{image.width} × {image.height} pixels. '
+             'This circle is a preview; the model reads the whole photo.</div>')
+
+with right:
+    html('<div class="dv-h">Result</div>')
+    if image is None:
+        rows = "".join(f'<div class="dv-row"><b>{name}</b><br>{about}</div>'
+                       for name, _, about in CLASS_INFO.values())
+        html(f'<div class="dv-panel">The model knows these seven types:{rows}</div>')
+    else:
+        try:
+            with st.spinner("Analyzing the photo..."):
+                results = predict(image)
+        except Exception as e:
+            st.error("The photo could not be analyzed.")
+            st.code(str(e))
+        else:
+            code, score = results[0]
+            name, group, about = CLASS_INFO[code]
+            if group == "cancer":
+                advice = ("This type is a skin cancer or pre-cancer. The model can be wrong, but if this is a real "
+                          "spot on someone's skin, show it to a dermatologist soon.")
+            else:
+                advice = ("A harmless match does not rule out a problem. If a spot is new, changing, bleeding or "
+                          "itching, show it to a dermatologist.")
+            html(f"""
+            <div class="dv-panel">
+            <div class="dv-name">{name}</div>
+            <div class="dv-score">Model score {score:.2f}%</div>
+            <div>{about}</div>
+            <div class="dv-advice dv-{group}">{advice}</div>
+            </div>
+            """)
+            html('<div class="dv-h">All seven scores</div>')
+            bars = ""
+            for i, (code, score) in enumerate(results):
+                bars += (f'<div class="dv-row {"dv-top" if i == 0 else ""}">'
+                         f'<div class="dv-label"><span>{CLASS_INFO[code][0]}</span><span>{score:.2f}%</span></div>'
+                         f'<div class="dv-track"><div class="dv-fill" style="width:{score:.2f}%"></div></div></div>')
+            html(f'<div class="dv-panel">{bars}</div>')
+
+html("""
+<div class="dv-disclaimer">
+<b>This is not a medical diagnosis.</b> DermaVision AI is a student project trained on the HAM10000 dataset.
+It is not clinically tested and gives a result for any picture, even one that is not skin.
+Do not make health decisions from it.
+</div>
+""")
