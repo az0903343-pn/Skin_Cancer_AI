@@ -7,6 +7,8 @@ import numpy as np
 import streamlit as st
 from PIL import Image, ImageOps
 
+from chatbot import chatbot
+
 st.set_page_config(page_title="DermaVision AI", page_icon="🔬", layout="wide")
 
 try:
@@ -44,35 +46,49 @@ def html(markup):
 html("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Source+Sans+3:wght@400;600&display=swap');
-.stApp { background: #F2F5F7; color: #172535; }
+.stApp { background: radial-gradient(1100px 500px at 85% -5%, #E4DDF5, transparent), #F4F6FA; color: #172535; }
 .stApp p, .stApp li, .stApp label, .stApp small { font-family: 'Source Sans 3', sans-serif; }
-.block-container { max-width: 1120px; padding-top: 3.5rem; }
-.dv-head { border-bottom: 1px solid #CBD6DD; padding-bottom: 20px; margin-bottom: 12px; }
-.dv-title { font: 700 clamp(2.2rem, 5vw, 3.4rem)/1.05 'Bricolage Grotesque', sans-serif; letter-spacing: -0.02em; }
-.dv-sub { font-size: 1.15rem; color: #4A5D6E; margin-top: 8px; max-width: 620px; }
-.dv-h { font: 500 1.35rem 'Bricolage Grotesque', sans-serif; margin: 12px 0 6px; }
-[data-testid="stFileUploaderDropzone"] { background: #FFFFFF; border: 2px dashed #9C8BC4; border-radius: 14px; }
-.dv-lens { width: min(100%, 360px); aspect-ratio: 1; margin: 22px auto 10px; padding: 14px; border-radius: 50%;
-  background: repeating-conic-gradient(#172535 0 0.6deg, #FFFFFF 0.6deg 6deg);
-  box-shadow: 0 18px 40px rgba(23,37,53,0.18); }
-.dv-glass { width: 100%; height: 100%; border-radius: 50%; border: 10px solid #172535; overflow: hidden;
-  background: radial-gradient(circle, #FFFFFF, #DCE4EA); display: flex; align-items: center; justify-content: center;
-  text-align: center; color: #4A5D6E; }
+header[data-testid="stHeader"] { background: transparent; }
+.block-container { max-width: 1160px; padding-top: 3.5rem; padding-bottom: 7rem; }
+.dv-hero { display: flex; align-items: center; justify-content: space-between; gap: 32px; overflow: hidden;
+  background: linear-gradient(125deg, #15132E 0%, #2F2161 55%, #53398F 100%); color: #FFFFFF;
+  border-radius: 28px; padding: 46px 52px; box-shadow: 0 24px 60px rgba(47,33,97,0.28); }
+.dv-title { font: 700 clamp(2.3rem, 5vw, 3.9rem)/1.02 'Bricolage Grotesque', sans-serif; letter-spacing: -0.025em; }
+.dv-sub { font-size: 1.18rem; color: #DAD3F2; margin-top: 14px; max-width: 540px; }
+.dv-orbit { flex: 0 0 190px; height: 190px; border-radius: 50%; padding: 12px;
+  background: repeating-conic-gradient(#C9BCF0 0 0.7deg, transparent 0.7deg 7.5deg); }
+.dv-orbit div { width: 100%; height: 100%; border-radius: 50%; border: 8px solid #FFFFFF;
+  background: radial-gradient(circle at 46% 52%, #5A2E22 0 14%, #9B5A40 15% 27%, #EBC3AC 30% 100%); }
+.dv-h { font: 700 1.4rem 'Bricolage Grotesque', sans-serif; margin: 26px 0 8px; }
+[data-testid="stFileUploaderDropzone"] { background: #FFFFFF; border: 2px dashed #8D78C4; border-radius: 18px; padding: 22px; }
+.dv-lens { width: min(100%, 370px); aspect-ratio: 1; margin: 22px auto 12px; padding: 14px; border-radius: 50%;
+  background: repeating-conic-gradient(#2F2161 0 0.6deg, #FFFFFF 0.6deg 6deg);
+  box-shadow: 0 24px 54px rgba(47,33,97,0.25); }
+.dv-glass { width: 100%; height: 100%; border-radius: 50%; border: 10px solid #1C1840; overflow: hidden;
+  background: radial-gradient(circle, #FFFFFF, #DDD8EE); display: flex; align-items: center; justify-content: center;
+  text-align: center; color: #5A5478; }
 .dv-glass img { width: 100%; height: 100%; object-fit: cover; }
 .dv-note { text-align: center; color: #5C6F80; font-size: 0.95rem; }
-.dv-panel { background: #FFFFFF; border-radius: 18px; padding: 26px; border: 1px solid #DCE4EA; }
-.dv-name { font: 700 2rem/1.15 'Bricolage Grotesque', sans-serif; color: #53398F; }
-.dv-score { font-size: 1.2rem; font-weight: 600; margin: 6px 0; }
-.dv-advice { border-radius: 10px; padding: 12px 14px; margin-top: 14px; }
+.dv-panel { background: #FFFFFF; border-radius: 22px; padding: 28px; box-shadow: 0 12px 34px rgba(28,24,64,0.08); }
+.dv-name { font: 700 2.2rem/1.12 'Bricolage Grotesque', sans-serif; color: #2F2161; }
+.dv-score { font-size: 1.2rem; font-weight: 600; color: #53398F; margin: 8px 0; }
+.dv-advice { border-radius: 12px; padding: 14px 16px; margin-top: 16px; }
 .dv-cancer { background: #FCE9E7; color: #7A1F16; }
 .dv-benign { background: #E5F2EE; color: #14503F; }
 .dv-row { margin: 14px 0; }
 .dv-label { display: flex; justify-content: space-between; gap: 12px; }
-.dv-track { height: 8px; background: #E4EAEF; border-radius: 8px; margin-top: 4px; overflow: hidden; }
-.dv-fill { height: 100%; background: #9C8BC4; }
+.dv-track { height: 9px; background: #ECEAF4; border-radius: 9px; margin-top: 4px; overflow: hidden; }
+.dv-fill { height: 100%; background: #9C8BC4; border-radius: 9px; }
 .dv-top .dv-label { font-weight: 600; }
-.dv-top .dv-fill { background: #53398F; }
-.dv-disclaimer { background: #FFF3D6; color: #5C4200; border-radius: 12px; padding: 18px 22px; margin-top: 36px; }
+.dv-top .dv-fill { background: linear-gradient(90deg, #2F2161, #7B5CD0); }
+.dv-disclaimer { background: #FFF3D6; color: #5C4200; border-radius: 14px; padding: 18px 22px; margin-top: 36px; }
+[data-testid="stPopover"] { position: fixed; right: 24px; bottom: 72px; z-index: 999990; width: auto !important; }
+[data-testid="stPopoverButton"] { width: 64px; height: 64px; border-radius: 50%; border: 3px solid #FFFFFF;
+  background: #53398F; box-shadow: 0 12px 30px rgba(47,33,97,0.4); }
+[data-testid="stPopoverButton"] p { font-size: 28px; }
+[data-testid="stPopoverButton"] [data-testid="stIconMaterial"], [data-testid="stPopoverButton"] svg { display: none; }
+[data-testid="stPopoverBody"] { width: min(390px, 92vw); }
+@media (max-width: 700px) { .dv-hero { padding: 30px 24px; } .dv-orbit { display: none; } }
 </style>
 """)
 
@@ -108,9 +124,12 @@ def lens(image=None):
 
 
 html("""
-<div class="dv-head">
+<div class="dv-hero">
+<div>
 <div class="dv-title">DermaVision AI</div>
 <div class="dv-sub">Upload a close-up photo of a skin spot and see which of seven lesion types the model finds most similar.</div>
+</div>
+<div class="dv-orbit" aria-hidden="true"><div></div></div>
 </div>
 """)
 
@@ -183,3 +202,5 @@ It is not clinically tested and gives a result for any picture, even one that is
 Do not make health decisions from it.
 </div>
 """)
+
+chatbot()
