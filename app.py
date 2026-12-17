@@ -81,20 +81,6 @@ header[data-testid="stHeader"] { background: transparent; }
 .dv-fill { height: 100%; background: #9C8BC4; border-radius: 9px; }
 .dv-top .dv-label { font-weight: 600; }
 .dv-top .dv-fill { background: linear-gradient(90deg, #2F2161, #7B5CD0); }
-.dv-cols { display: flex; align-items: flex-end; gap: 8px; }
-.dv-col { flex: 1; min-width: 0; text-align: center; }
-.dv-plot { height: 210px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
-  border-bottom: 1px solid #CBD0DE; }
-.dv-bar { width: min(100%, 24px); background: #9C8BC4; border-radius: 4px 4px 0 0; }
-.dv-col.dv-top .dv-bar { background: #53398F; }
-.dv-val { font-size: 0.8rem; margin-bottom: 3px; }
-.dv-axis { font-size: 0.8rem; color: #5C6F80; margin-top: 6px; line-height: 1.2; min-height: 2.4em; }
-.dv-donut { width: 210px; height: 210px; margin: 6px auto 16px; border-radius: 50%; display: flex;
-  align-items: center; justify-content: center; }
-.dv-hole { width: 136px; height: 136px; border-radius: 50%; background: #FFFFFF; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; font: 700 1.6rem 'Bricolage Grotesque', sans-serif; }
-.dv-hole span { font: 400 0.85rem 'Source Sans 3', sans-serif; color: #5C6F80; }
-.dv-key { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 8px; }
 .dv-disclaimer { background: #FFF3D6; color: #5C4200; border-radius: 14px; padding: 18px 22px; margin-top: 36px; }
 [data-testid="stPopover"] { position: fixed; right: 24px; bottom: 72px; z-index: 999990; width: auto !important; }
 [data-testid="stPopoverButton"] { width: 64px; height: 64px; border-radius: 50%; border: 3px solid #FFFFFF;
@@ -103,7 +89,6 @@ header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stPopoverButton"] [data-testid="stIconMaterial"], [data-testid="stPopoverButton"] svg { display: none; }
 [data-testid="stPopoverBody"] { width: min(390px, 92vw); }
 @media (max-width: 700px) { .dv-hero { padding: 30px 24px; } .dv-orbit { display: none; } }
-@media (max-width: 700px) { .dv-cols { gap: 3px; } .dv-val { font-size: 0.7rem; } .dv-axis { writing-mode: vertical-rl; transform: rotate(180deg); height: 84px; margin: 6px auto 0; } }
 </style>
 """)
 
@@ -123,42 +108,6 @@ def predict(image):
     model, class_names = load_model()
     scores = model.predict(pixels[None, ...], verbose=0)[0]
     return sorted(zip(class_names, scores * 100), key=lambda item: item[1], reverse=True)
-
-
-SHORT = {"mel": "Melanoma", "nv": "Mole", "bcc": "Basal cell", "akiec": "Actinic",
-         "bkl": "Keratosis", "df": "Dermato&shy;fibroma", "vasc": "Vascular"}
-
-
-def charts(results):
-    top = results[0][0]
-    columns = ""
-    # Fixed order, so each class keeps the same place for every photo
-    scores = {code: float(score) for code, score in results}
-    for code in SHORT:
-        score = scores[code]
-        columns += (f'<div class="dv-col {"dv-top" if code == top else ""}" title="{CLASS_INFO[code][0]}: {score:.2f}%">'
-                    f'<div class="dv-plot"><div class="dv-val">{score:.1f}%</div>'
-                    f'<div class="dv-bar" style="height:{score * 1.8:.1f}px"></div></div>'
-                    f'<div class="dv-axis">{SHORT[code]}</div></div>')
-    cancer = sum(score for code, score in scores.items() if CLASS_INFO[code][1] == "cancer")
-    benign = 100 - cancer
-
-    wide, narrow = st.columns([8, 5], gap="large")
-    with wide:
-        html('<div class="dv-h">Score by lesion type</div>')
-        html(f'<div class="dv-panel"><div class="dv-cols">{columns}</div></div>')
-    with narrow:
-        html('<div class="dv-h">Score by group</div>')
-        html(f"""
-        <div class="dv-panel">
-        <div class="dv-donut" style="background:conic-gradient(#6B4FBB 0 {cancer:.2f}%, #FFFFFF 0 {cancer + 0.6:.2f}%, #009E83 0 99.4%, #FFFFFF 0)">
-        <div class="dv-hole">{max(cancer, benign):.1f}%<span>{"cancer group" if cancer >= benign else "harmless group"}</span></div>
-        </div>
-        <div class="dv-label"><span><i class="dv-key" style="background:#6B4FBB"></i>Cancer or pre-cancer types</span><span>{cancer:.2f}%</span></div>
-        <div class="dv-label"><span><i class="dv-key" style="background:#009E83"></i>Harmless types</span><span>{benign:.2f}%</span></div>
-        <div class="dv-note">These are model scores, not the chance of having cancer.</div>
-        </div>
-        """)
 
 
 def lens(image=None):
@@ -194,7 +143,6 @@ except Exception as e:
 
 left, right = st.columns([5, 6], gap="large")
 image = None
-results = None
 
 with left:
     html('<div class="dv-h">Your photo</div>')
@@ -246,9 +194,6 @@ with right:
                          f'<div class="dv-label"><span>{CLASS_INFO[code][0]}</span><span>{score:.2f}%</span></div>'
                          f'<div class="dv-track"><div class="dv-fill" style="width:{score:.2f}%"></div></div></div>')
             html(f'<div class="dv-panel">{bars}</div>')
-
-if results:
-    charts(results)
 
 html("""
 <div class="dv-disclaimer">
