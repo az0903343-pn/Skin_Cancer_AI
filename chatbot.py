@@ -12,7 +12,7 @@ import streamlit as st
 MODEL = "openai/gpt-oss-120b"
 
 SYSTEM_PROMPT = """You are the DermaBot health information assistant in a student project.
-Reply in the user's language and script (English, Urdu or Roman Urdu). Keep answers short and simple.
+Always reply in English only, even if the user writes in Urdu or Roman Urdu. Keep answers short and simple.
 Return a greeting such as salam politely.
 Give general health information only. Never diagnose, never prescribe, never give medicine doses.
 Say when to see a doctor. For emergencies (chest pain, breathing trouble, stroke signs, heavy bleeding,
@@ -100,13 +100,13 @@ def chat_panel():
     st.markdown("**DermaBot**")
     st.caption("General information, not a diagnosis. Do not share personal details.")
     box = st.container(height=300)
-    question = st.chat_input("Salam likhein ya sawal poochein", max_chars=500)
+    question = st.chat_input("Type your question", max_chars=500)
     if question:
         history.append({"role": "user", "content": question})
         with st.spinner("..."):
             history.append({"role": "assistant", "content": reply(history)})
     with box:
-        st.chat_message("assistant").write("Assalam o alaikum! Skin health ke baare mein kuch bhi poochein.")
+        st.chat_message("assistant").write("Assalam o alaikum! Ask me about skin health.")
         for message in history:
             st.chat_message(message["role"]).write(message["content"])
 
